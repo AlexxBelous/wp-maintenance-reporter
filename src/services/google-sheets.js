@@ -31,20 +31,27 @@ class GoogleSheetsClient {
    */
   async findActiveSheet(spreadsheetId) {
     try {
+      console.log(`ℹ️ Получаю метаданные таблицы: ${spreadsheetId}`);
+      
       const res = await this.sheets.spreadsheets.get({
         spreadsheetId,
-        fields: 'sheets(properties(sheetId,title,hidden))'
+        fields: 'sheets(properties(sheetId,title,hidden,gridProperties))'
       });
 
       if (!res.data.sheets || res.data.sheets.length === 0) {
         throw new Error('В таблице не найдено ни одного листа');
       }
 
+      console.log(`ℹ️ Найдено листов в таблице: ${res.data.sheets.length}`);
+      res.data.sheets.forEach((sheet, idx) => {
+        console.log(`  ${idx + 1}. "${sheet.properties.title}" (ID: ${sheet.properties.sheetId}, Скрыт: ${sheet.properties.hidden || false})`);
+      });
+
       // Фильтруем скрытые листы и берём первый видимый
       const visibleSheets = res.data.sheets.filter(sheet => !sheet.properties.hidden);
       
       if (visibleSheets.length === 0) {
-        // Если все листы скрыты, берём первый доступный
+        console.warn('⚠️ Все листы скрыты, используем первый доступный');
         const sheet = res.data.sheets[0];
         this.sheetName = sheet.properties.title;
         this.sheetId = sheet.properties.sheetId;
@@ -55,10 +62,15 @@ class GoogleSheetsClient {
         this.sheetId = sheet.properties.sheetId;
       }
 
-      console.log(`✅ [Google Sheets] Найден активный лист: "${this.sheetName}"`);
+      console.log(`✅ [Google Sheets] Выбран активный лист: "${this.sheetName}" (ID: ${this.sheetId})`);
       return this.sheetName;
     } catch (error) {
       console.error('❌ Ошибка поиска листа:', error.message);
+      console.error('   Код ошибки:', error.code);
+      console.error('   Проверьте:');
+      console.error('   1. Правильность Spreadsheet ID');
+      console.error('   2. Что Service Account имеет доступ к таблице');
+      console.error('   3. Что таблица не удалена');
       throw error;
     }
   }
@@ -88,8 +100,10 @@ class GoogleSheetsClient {
       const normalizedSearchUrl = this._normalizeUrl(url);
       console.log(`ℹ️ Ищу URL: "${normalizedSearchUrl}" в листе "${this.sheetName}"`);
 
-      // Читаем 3-ю строку (где хранятся URL сайтов)
-      const range = `'${this.sheetName}'!A3:Z3`;
+      // Читаем 3-ю строку (где хранятся URL сайтов) - расширяем до AA для поддержки 26+ сайтов
+      const range = `'${this.sheetName}'!A3:AA3`;
+      console.log(`ℹ️ Читаю диапазон: ${range}`);
+      
       const res = await this.sheets.spreadsheets.values.get({
         spreadsheetId,
         range
@@ -100,11 +114,13 @@ class GoogleSheetsClient {
       }
 
       const headerRow = res.data.values[0];
+      console.log(`ℹ️ Найдено ${headerRow.length} колонок в 3-й строке`);
       
       // Ищем колонку с совпадающим URL
       let foundColumnIndex = -1;
       for (let i = 0; i < headerRow.length; i++) {
         const cellUrl = this._normalizeUrl(headerRow[i]);
+        console.log(`   Колонка ${this._numberToLetter(i + 1)}: "${headerRow[i]}" → нормализовано: "${cellUrl}"`);
         if (cellUrl === normalizedSearchUrl) {
           foundColumnIndex = i;
           break;
@@ -113,7 +129,7 @@ class GoogleSheetsClient {
 
       if (foundColumnIndex === -1) {
         const availableUrls = headerRow
-          .map((cell, idx) => `Колонка ${this._numberToLetter(idx + 1)}: ${cell}`)
+          .map((cell, idx) => `Колонка ${this._numberToLetter(idx + 1)}: ${cell || '(пусто)'}`)
           .join('\n  ');
         
         throw new Error(
