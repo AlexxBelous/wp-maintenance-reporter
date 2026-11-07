@@ -23,6 +23,4 @@ jobs:
       - name: Check plugin updates
         run: npm start
         env:
-          WP_URL: ${{ secrets.WP_URL }}
-          WP_USERNAME: ${{ secrets.WP_USERNAME }}
-          WP_APP_PASSWORD: ${{ secrets.WP_APP_PASSWORD }}
+          WP_SITES: ${{ secrets.WP_SITES }}
