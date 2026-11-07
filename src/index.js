@@ -15,8 +15,6 @@ function getSites() {
 	try {
 		sites = JSON.parse( sitesJson );
 	} catch ( error ) {
-		console.error( 'Failed to parse WP_SITES:' );
-		console.error( 'Value:', sitesJson );
 		throw new Error( 'WP_SITES contains invalid JSON: ' + error.message );
 	}
 
