@@ -28,6 +28,7 @@ class GoogleSheetsClient {
 
   /**
    * Находит самый свежий (активный) лист в таблице
+   * Игнорирует служебные листы и выбирает первый видимый лист с датой в названии
    */
   async findActiveSheet(spreadsheetId) {
     try {
@@ -43,34 +44,54 @@ class GoogleSheetsClient {
       }
 
       console.log(`ℹ️ Найдено листов в таблице: ${res.data.sheets.length}`);
-      res.data.sheets.forEach((sheet, idx) => {
-        console.log(`  ${idx + 1}. "${sheet.properties.title}" (ID: ${sheet.properties.sheetId}, Скрыт: ${sheet.properties.hidden || false})`);
+
+      // Список служебных листов, которые нужно игнорировать
+      const serviceSheets = [
+        'Maintenance',
+        'Special Instructions',
+        'Migration',
+        'Keywords',
+        'Monthly Meeting'
+      ];
+
+      // Фильтруем листы:
+      // 1. Видимые (не скрытые)
+      // 2. НЕ служебные
+      // 3. Содержат дату в названии (например, "Nov 05, 2026" или "Test - Nov 05, 2026")
+      const datePattern = /\d{1,2}\s*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|January|February|March|April|May|June|July|August|September|October|November|December)\s*\d{1,2}?,?\s*\d{4}/i;
+
+      const workingSheets = res.data.sheets.filter(sheet => {
+        const isHidden = sheet.properties.hidden;
+        const isService = serviceSheets.includes(sheet.properties.title);
+        const hasDate = datePattern.test(sheet.properties.title);
+        
+        return !isHidden && !isService && hasDate;
       });
 
-      // Фильтруем скрытые листы и берём первый видимый
-      const visibleSheets = res.data.sheets.filter(sheet => !sheet.properties.hidden);
-      
-      if (visibleSheets.length === 0) {
-        console.warn('⚠️ Все листы скрыты, используем первый доступный');
-        const sheet = res.data.sheets[0];
-        this.sheetName = sheet.properties.title;
-        this.sheetId = sheet.properties.sheetId;
-      } else {
-        // Берём первый видимый лист (обычно это основной лист)
-        const sheet = visibleSheets[0];
-        this.sheetName = sheet.properties.title;
-        this.sheetId = sheet.properties.sheetId;
+      console.log(`ℹ️ Рабочих листов с датой найдено: ${workingSheets.length}`);
+
+      if (workingSheets.length === 0) {
+        throw new Error(
+          'Не найдено листов с датой в названии.\n' +
+          'Служебные листы исключены: Maintenance, Special Instructions, Migration, Keywords, Monthly Meeting.\n' +
+          'Проверьте, что в названии листа присутствует дата (например, "Nov 05, 2026").'
+        );
       }
 
-      console.log(`✅ [Google Sheets] Выбран активный лист: "${this.sheetName}" (ID: ${this.sheetId})`);
+      // Берём первый лист с датой (самый левый = самый свежесозданный)
+      const selectedSheet = workingSheets[0];
+      this.sheetName = selectedSheet.properties.title;
+      this.sheetId = selectedSheet.properties.sheetId;
+
+      console.log(`✅ [Google Sheets] Выбран рабочий лист: "${this.sheetName}" (ID: ${this.sheetId})`);
       return this.sheetName;
     } catch (error) {
       console.error('❌ Ошибка поиска листа:', error.message);
       console.error('   Код ошибки:', error.code);
       console.error('   Проверьте:');
-      console.error('   1. Правильность Spreadsheet ID');
-      console.error('   2. Что Service Account имеет доступ к таблице');
-      console.error('   3. Что таблица не удалена');
+      console.error('   1. Что в названии рабочего листа есть дата (например, "Nov 05, 2026")');
+      console.error('   2. Что лист не скрыт');
+      console.error('   3. Что Service Account имеет доступ к таблице');
       throw error;
     }
   }
