@@ -4,6 +4,8 @@ class GoogleSheetsClient {
   constructor() {
     this.auth = null;
     this.sheets = null;
+    this.sheetName = null;
+    this.sheetId = null;
   }
 
   async authenticate(serviceAccountKey) {
@@ -24,26 +26,106 @@ class GoogleSheetsClient {
     }
   }
 
+  /**
+   * Находит самый свежий (активный) лист в таблице
+   */
+  async findActiveSheet(spreadsheetId) {
+    try {
+      const res = await this.sheets.spreadsheets.get({
+        spreadsheetId,
+        fields: 'sheets(properties(sheetId,title,hidden))'
+      });
+
+      if (!res.data.sheets || res.data.sheets.length === 0) {
+        throw new Error('В таблице не найдено ни одного листа');
+      }
+
+      // Фильтруем скрытые листы и берём первый видимый
+      const visibleSheets = res.data.sheets.filter(sheet => !sheet.properties.hidden);
+      
+      if (visibleSheets.length === 0) {
+        // Если все листы скрыты, берём первый доступный
+        const sheet = res.data.sheets[0];
+        this.sheetName = sheet.properties.title;
+        this.sheetId = sheet.properties.sheetId;
+      } else {
+        // Берём первый видимый лист (обычно это основной лист)
+        const sheet = visibleSheets[0];
+        this.sheetName = sheet.properties.title;
+        this.sheetId = sheet.properties.sheetId;
+      }
+
+      console.log(`✅ [Google Sheets] Найден активный лист: "${this.sheetName}"`);
+      return this.sheetName;
+    } catch (error) {
+      console.error('❌ Ошибка поиска листа:', error.message);
+      throw error;
+    }
+  }
+
+  /**
+   * Нормализует URL для сравнения
+   */
+  _normalizeUrl(url) {
+    if (!url) return '';
+    return url
+      .toLowerCase()
+      .replace(/^https?:\/\//, '') // Удаляем http:// или https://
+      .replace(/\/$/, '') // Удаляем завершающий слэш
+      .trim();
+  }
+
+  /**
+   * Находит колонку по URL сайта
+   */
   async findColumnByUrl(spreadsheetId, url) {
     try {
+      // Находим активный лист если еще не найден
+      if (!this.sheetName) {
+        await this.findActiveSheet(spreadsheetId);
+      }
+
+      const normalizedSearchUrl = this._normalizeUrl(url);
+      console.log(`ℹ️ Ищу URL: "${normalizedSearchUrl}" в листе "${this.sheetName}"`);
+
+      // Читаем 3-ю строку (где хранятся URL сайтов)
+      const range = `'${this.sheetName}'!A3:Z3`;
       const res = await this.sheets.spreadsheets.values.get({
         spreadsheetId,
-        range: '3:3' // Ищем URL в третьей строке
+        range
       });
 
       if (!res.data.values || res.data.values.length === 0) {
-        throw new Error('Третья строка таблицы пуста');
+        throw new Error(`Третья строка листа "${this.sheetName}" пуста или не содержит данных`);
       }
 
       const headerRow = res.data.values[0];
-      const columnIndex = headerRow.findIndex(u => u && u.includes(url));
       
-      if (columnIndex === -1) {
-        throw new Error(`URL ${url} не найден в третьей строке таблицы`);
+      // Ищем колонку с совпадающим URL
+      let foundColumnIndex = -1;
+      for (let i = 0; i < headerRow.length; i++) {
+        const cellUrl = this._normalizeUrl(headerRow[i]);
+        if (cellUrl === normalizedSearchUrl) {
+          foundColumnIndex = i;
+          break;
+        }
       }
 
-      const columnNumber = columnIndex + 1; // +1 для перевода индекса в номер колонки
-      console.log(`✅ Найдена колонка ${columnNumber} для сайта ${url}`);
+      if (foundColumnIndex === -1) {
+        const availableUrls = headerRow
+          .map((cell, idx) => `Колонка ${this._numberToLetter(idx + 1)}: ${cell}`)
+          .join('\n  ');
+        
+        throw new Error(
+          `URL "${url}" не найден в 3-й строке листа "${this.sheetName}".\n` +
+          `Доступные URL:\n  ${availableUrls}`
+        );
+      }
+
+      const columnNumber = foundColumnIndex + 1;
+      const columnLetter = this._numberToLetter(columnNumber);
+      
+      console.log(`✅ [Google Sheets] URL найден в колонке ${columnLetter} (индекс ${columnNumber})`);
       return columnNumber;
     } catch (error) {
       console.error(`❌ Ошибка поиска колонки для ${url}:`, error.message);
@@ -51,29 +133,35 @@ class GoogleSheetsClient {
     }
   }
 
-  async clearColumn(spreadsheetId, columnNumber, sheetId = 0) {
+  /**
+   * Очищает колонку начиная с 4-й строки
+   */
+  async clearColumn(spreadsheetId, columnNumber, maxRows = 100) {
     try {
       const columnLetter = this._numberToLetter(columnNumber);
+      const range = `'${this.sheetName}'!${columnLetter}4:${columnLetter}${3 + maxRows}`;
       
-      // Очищаем диапазон с 5 строки по 100 строку
       await this.sheets.spreadsheets.values.clear({
         spreadsheetId,
-        range: `${columnLetter}5:${columnLetter}100`
+        range
       });
 
-      console.log(`✅ Колонка ${columnLetter} очищена`);
+      console.log(`✅ [Google Sheets] Колонка ${columnLetter} очищена (строки 4-${3 + maxRows})`);
     } catch (error) {
       console.error('❌ Ошибка очистки колонки:', error.message);
       throw error;
     }
   }
 
+  /**
+   * Записывает результаты обновлений в таблицу
+   */
   async writeResults(spreadsheetId, columnNumber, updates) {
     try {
       const columnLetter = this._numberToLetter(columnNumber);
       
-      if (updates.length === 0) {
-        console.log(`ℹ️ Нет обновлений для записи в колонку ${columnLetter}`);
+      if (!updates || updates.length === 0) {
+        console.log(`ℹ️ [Google Sheets] Нет обновлений для записи в колонку ${columnLetter}`);
         return;
       }
 
@@ -82,43 +170,60 @@ class GoogleSheetsClient {
         `${plugin.name}: ${plugin.current_version} → ${plugin.new_version}`
       ]);
 
-      // Записываем результаты начиная с 5 строки
+      // Вычисляем диапазон для записи
+      const startRow = 4;
+      const endRow = startRow + updates.length - 1;
+      const range = `'${this.sheetName}'!${columnLetter}${startRow}:${columnLetter}${endRow}`;
+
       await this.sheets.spreadsheets.values.update({
         spreadsheetId,
-        range: `${columnLetter}5:${columnLetter}${4 + updates.length}`,
+        range,
         valueInputOption: 'RAW',
         requestBody: {
           values
         }
       });
 
-      console.log(`✅ Записано ${updates.length} обновлений в колонку ${columnLetter}`);
+      console.log(
+        `✅ [Google Sheets] Записано ${updates.length} обновлений в колонку ${columnLetter}` +
+        ` листа "${this.sheetName}" (строки ${startRow}-${endRow})`
+      );
     } catch (error) {
       console.error('❌ Ошибка записи результатов:', error.message);
       throw error;
     }
   }
 
+  /**
+   * Записывает сообщение об ошибке
+   */
   async writeErrorMessage(spreadsheetId, columnNumber, errorMessage) {
     try {
       const columnLetter = this._numberToLetter(columnNumber);
+      const range = `'${this.sheetName}'!${columnLetter}4`;
       
       await this.sheets.spreadsheets.values.update({
         spreadsheetId,
-        range: `${columnLetter}5`,
+        range,
         valueInputOption: 'RAW',
         requestBody: {
           values: [[`❌ Ошибка: ${errorMessage}`]]
         }
       });
 
-      console.log(`⚠️ Записана ошибка в колонку ${columnLetter}`);
+      console.log(
+        `⚠️ [Google Sheets] Записана ошибка в колонку ${columnLetter} ` +
+        `листа "${this.sheetName}": ${errorMessage}`
+      );
     } catch (error) {
       console.error('❌ Ошибка записи сообщения об ошибке:', error.message);
       throw error;
     }
   }
 
+  /**
+   * Преобразует номер колонки в буквенное обозначение (1 -> A, 27 -> AA)
+   */
   _numberToLetter(num) {
     let letter = '';
     while (num > 0) {
