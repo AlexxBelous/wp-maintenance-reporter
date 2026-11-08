@@ -211,19 +211,19 @@ class GoogleSheetsClient {
   }
 
   /**
-   * Очищает колонку начиная с 4-й строки
+   * Очищает колонку начиная со строки 5 по строку 31
    */
-  async clearColumn(spreadsheetId, columnNumber, maxRows = 100) {
+  async clearColumn(spreadsheetId, columnNumber) {
     try {
       const columnLetter = this._numberToLetter(columnNumber);
-      const range = `'${this.sheetName}'!${columnLetter}4:${columnLetter}${3 + maxRows}`;
+      const range = `'${this.sheetName}'!${columnLetter}5:${columnLetter}31`;
       
       await this.sheets.spreadsheets.values.clear({
         spreadsheetId,
         range
       });
 
-      console.log(`✅ [Google Sheets] Колонка ${columnLetter} очищена (строки 4-${3 + maxRows})`);
+      console.log(`✅ [Google Sheets] Колонка ${columnLetter} очищена (строки 5-31)`);
     } catch (error) {
       console.error('❌ Ошибка очистки колонки:', error.message);
       throw error;
@@ -231,7 +231,7 @@ class GoogleSheetsClient {
   }
 
   /**
-   * Записывает результаты обновлений в таблицу
+   * Записывает результаты обновлений в таблицу (со строки 5 по 31)
    */
   async writeResults(spreadsheetId, columnNumber, updates) {
     try {
@@ -247,9 +247,14 @@ class GoogleSheetsClient {
         `${plugin.name}: ${plugin.current_version} → ${plugin.new_version}`
       ]);
 
-      // Вычисляем диапазон для записи
-      const startRow = 4;
-      const endRow = startRow + updates.length - 1;
+      // Вычисляем диапазон для записи (начиная со строки 5)
+      const startRow = 5;
+      const endRow = Math.min(startRow + updates.length - 1, 31); // Максимум до строки 31
+      
+      if (updates.length > 27) {
+        console.warn(`⚠️ Внимание: обновлений (${updates.length}) больше чем строк для записи (5-31). Записано будет только 27.`);
+      }
+
       const range = `'${this.sheetName}'!${columnLetter}${startRow}:${columnLetter}${endRow}`;
 
       await this.sheets.spreadsheets.values.update({
@@ -257,12 +262,12 @@ class GoogleSheetsClient {
         range,
         valueInputOption: 'RAW',
         requestBody: {
-          values
+          values: values.slice(0, 27) // Ограничиваем 27 строками (5-31)
         }
       });
 
       console.log(
-        `✅ [Google Sheets] Записано ${updates.length} обновлений в колонку ${columnLetter}` +
+        `✅ [Google Sheets] Записано ${Math.min(updates.length, 27)} обновлений в колонку ${columnLetter}` +
         ` листа "${this.sheetName}" (строки ${startRow}-${endRow})`
       );
     } catch (error) {
@@ -272,12 +277,12 @@ class GoogleSheetsClient {
   }
 
   /**
-   * Записывает сообщение об ошибке
+   * Записывает сообщение об ошибке (на строку 5)
    */
   async writeErrorMessage(spreadsheetId, columnNumber, errorMessage) {
     try {
       const columnLetter = this._numberToLetter(columnNumber);
-      const range = `'${this.sheetName}'!${columnLetter}4`;
+      const range = `'${this.sheetName}'!${columnLetter}5`;
       
       await this.sheets.spreadsheets.values.update({
         spreadsheetId,
