@@ -244,7 +244,7 @@ class GoogleSheetsClient {
 
       // Формируем значения для записи
       const values = updates.map(plugin => [
-        `${plugin.name}: ${plugin.current_version} → ${plugin.new_version}`
+        `${plugin.name}: ${plugin.current_version} to ${plugin.new_version}`
       ]);
 
       // Вычисляем диапазон для записи (начиная со строки 5)
