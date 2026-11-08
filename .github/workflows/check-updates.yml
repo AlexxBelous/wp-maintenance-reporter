@@ -4,14 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       spreadsheet:
-        description: 'Выберите таблицу клиента для обработки'
+        description: "Выберите таблицу клиента для обработки"
         required: true
         type: choice
         options:
-          - 'TWLA Starter - 1Tf-ZPUxUcbbmQDlX7bKz-2TrIdR9v-92GdBaWi_tZMU'
-          - 'Client B - 1KtARPEmsYS4dmrkKuqLmiRKLv1TW4Pt5v4yGNirNT6I'
-          - 'Client C - 1HoCxBdDkd4tUTCgP5mxPDz3oCoIfEQHJ46qd4NOTG7k'
-          - 'Client D - 1j5P_-AMu1eWbpQkQND6Sk6kqlCRn-NKWQETZxsiFhqM'
+          - "WaaS(maintenance)-Red Shoes - 1Tf-ZPUxUcbbmQDlX7bKz-2TrIdR9v-92GdBaWi_tZMU"
+          - "Client B - 1KtARPEmsYS4dmrkKuqLmiRKLv1TW4Pt5v4yGNirNT6I"
+          - "Client C - 1HoCxBdDkd4tUTCgP5mxPDz3oCoIfEQHJ46qd4NOTG7k"
+          - "Client D - 1j5P_-AMu1eWbpQkQND6Sk6kqlCRn-NKWQETZxsiFhqM"
 
 jobs:
   check-updates:
