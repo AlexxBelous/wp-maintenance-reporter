@@ -28,7 +28,7 @@ class GoogleSheetsClient {
 
   /**
    * Находит самый свежий (активный) лист в таблице
-   * Игнорирует служебные листы и выбирает первый видимый лист с датой в названии
+   * Парсит дату из названия листа и выбирает самый новый
    */
   async findActiveSheet(spreadsheetId) {
     try {
@@ -36,7 +36,7 @@ class GoogleSheetsClient {
       
       const res = await this.sheets.spreadsheets.get({
         spreadsheetId,
-        fields: 'sheets(properties(sheetId,title,hidden,gridProperties))'
+        fields: 'sheets(properties(sheetId,title,hidden))'
       });
 
       if (!res.data.sheets || res.data.sheets.length === 0) {
@@ -54,43 +54,83 @@ class GoogleSheetsClient {
         'Monthly Meeting'
       ];
 
+      // Regex для поиска дат формата "Nov 08, 2026" или "July 16, 2026"
+      // Ищет: 3-4 буквы (месяц) + пробел + 2 цифры (день) + запятая + пробел + 4 цифры (год)
+      const datePattern = /^([A-Za-z]{3,4})\s(\d{2}),\s(\d{4})$/;
+
+      // Месяцы для парсинга
+      const monthMap = {
+        'jan': 0, 'january': 0,
+        'feb': 1, 'february': 1,
+        'mar': 2, 'march': 2,
+        'apr': 3, 'april': 3,
+        'may': 4,
+        'jun': 5, 'june': 5,
+        'jul': 6, 'july': 6,
+        'aug': 7, 'august': 7,
+        'sep': 8, 'september': 8,
+        'oct': 9, 'october': 9,
+        'nov': 10, 'november': 10,
+        'dec': 11, 'december': 11
+      };
+
       // Фильтруем листы:
       // 1. Видимые (не скрытые)
       // 2. НЕ служебные
-      // 3. Содержат дату в названии (например, "Nov 05, 2026" или "Test - Nov 05, 2026")
-      const datePattern = /\d{1,2}\s*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|January|February|March|April|May|June|July|August|September|October|November|December)\s*\d{1,2}?,?\s*\d{4}/i;
+      // 3. Содержат дату в формате "MMM DD, YYYY"
+      const workingSheetsWithDates = res.data.sheets
+        .filter(sheet => {
+          const isHidden = sheet.properties.hidden;
+          const isService = serviceSheets.includes(sheet.properties.title);
+          const hasDate = datePattern.test(sheet.properties.title);
+          
+          return !isHidden && !isService && hasDate;
+        })
+        .map(sheet => {
+          const match = sheet.properties.title.match(datePattern);
+          if (match) {
+            const monthStr = match[1].toLowerCase();
+            const day = parseInt(match[2], 10);
+            const year = parseInt(match[3], 10);
+            const month = monthMap[monthStr];
+            
+            if (month !== undefined) {
+              const timestamp = new Date(year, month, day).getTime();
+              return {
+                sheet,
+                timestamp,
+                title: sheet.properties.title
+              };
+            }
+          }
+          return null;
+        })
+        .filter(item => item !== null);
 
-      const workingSheets = res.data.sheets.filter(sheet => {
-        const isHidden = sheet.properties.hidden;
-        const isService = serviceSheets.includes(sheet.properties.title);
-        const hasDate = datePattern.test(sheet.properties.title);
-        
-        return !isHidden && !isService && hasDate;
-      });
+      console.log(`ℹ️ Рабочих листов с датой найдено: ${workingSheetsWithDates.length}`);
 
-      console.log(`ℹ️ Рабочих листов с датой найдено: ${workingSheets.length}`);
-
-      if (workingSheets.length === 0) {
+      if (workingSheetsWithDates.length === 0) {
         throw new Error(
           'Не найдено листов с датой в названии.\n' +
           'Служебные листы исключены: Maintenance, Special Instructions, Migration, Keywords, Monthly Meeting.\n' +
-          'Проверьте, что в названии листа присутствует дата (например, "Nov 05, 2026").'
+          'Ожидаемый формат названия листа: "Nov 08, 2026", "July 16, 2026" и т.д.'
         );
       }
 
-      // Берём первый лист с датой (самый левый = самый свежесозданный)
-      const selectedSheet = workingSheets[0];
-      this.sheetName = selectedSheet.properties.title;
-      this.sheetId = selectedSheet.properties.sheetId;
+      // Сортируем по дате и берём самый свежий (максимальная дата)
+      workingSheetsWithDates.sort((a, b) => b.timestamp - a.timestamp);
+      const selectedSheetData = workingSheetsWithDates[0];
+      
+      this.sheetName = selectedSheetData.sheet.properties.title;
+      this.sheetId = selectedSheetData.sheet.properties.sheetId;
 
-      console.log(`✅ [Google Sheets] Выбран рабочий лист: "${this.sheetName}" (ID: ${this.sheetId})`);
+      console.log(`✅ [Google Sheets] Выбран самый свежий лист: "${this.sheetName}" (Дата: ${new Date(selectedSheetData.timestamp).toLocaleDateString('ru-RU')})`);
       return this.sheetName;
     } catch (error) {
       console.error('❌ Ошибка поиска листа:', error.message);
-      console.error('   Код ошибки:', error.code);
       console.error('   Проверьте:');
-      console.error('   1. Что в названии рабочего листа есть дата (например, "Nov 05, 2026")');
-      console.error('   2. Что лист не скрыт');
+      console.error('   1. Формат названия листа: "Nov 08, 2026" или "July 16, 2026"');
+      console.error('   2. Что лист не скрыт и не в списке служебных');
       console.error('   3. Что Service Account имеет доступ к таблице');
       throw error;
     }
