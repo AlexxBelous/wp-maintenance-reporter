@@ -149,6 +149,71 @@ class GoogleSheetsClient {
   }
 
   /**
+   * Получает список всех URL сайтов из строки 3 активного листа
+   * Возвращает массив объектов { url, columnNumber, columnLetter }
+   */
+  async getSitesFromSheet(spreadsheetId) {
+    try {
+      // Находим активный лист если еще не найден
+      if (!this.sheetName) {
+        await this.findActiveSheet(spreadsheetId);
+      }
+
+      console.log(`ℹ️ Читаю список сайтов из листа "${this.sheetName}"...`);
+
+      // Читаем 3-ю строку (где хранятся URL сайтов)
+      const range = `'${this.sheetName}'!A3:AZ3`;
+      
+      const res = await this.sheets.spreadsheets.values.get({
+        spreadsheetId,
+        range
+      });
+
+      if (!res.data.values || res.data.values.length === 0) {
+        throw new Error(`Третья строка листа "${this.sheetName}" пуста. Добавьте URL сайтов в строку 3.`);
+      }
+
+      const headerRow = res.data.values[0];
+      const sites = [];
+
+      for (let i = 0; i < headerRow.length; i++) {
+        const cellValue = headerRow[i];
+        if (cellValue && cellValue.trim()) {
+          // Проверяем что это похоже на URL (содержит точку)
+          const trimmedValue = cellValue.trim();
+          if (trimmedValue.includes('.')) {
+            // Добавляем https:// если нет протокола
+            let url = trimmedValue;
+            if (!url.startsWith('http://') && !url.startsWith('https://')) {
+              url = 'https://' + url;
+            }
+            
+            sites.push({
+              url: url.replace(/\/$/, ''), // Убираем trailing slash
+              columnNumber: i + 1,
+              columnLetter: this._numberToLetter(i + 1)
+            });
+          }
+        }
+      }
+
+      if (sites.length === 0) {
+        throw new Error(`В строке 3 листа "${this.sheetName}" не найдено ни одного URL сайта.`);
+      }
+
+      console.log(`✅ Найдено ${sites.length} сайтов в таблице:`);
+      sites.forEach(site => {
+        console.log(`   Колонка ${site.columnLetter}: ${site.url}`);
+      });
+
+      return sites;
+    } catch (error) {
+      console.error('❌ Ошибка получения списка сайтов:', error.message);
+      throw error;
+    }
+  }
+
+  /**
    * Находит колонку по URL сайта
    */
   async findColumnByUrl(spreadsheetId, url) {

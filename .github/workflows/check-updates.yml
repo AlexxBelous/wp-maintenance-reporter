@@ -2,6 +2,16 @@ name: Check WordPress Plugin Updates
 
 on:
   workflow_dispatch:
+    inputs:
+      spreadsheet:
+        description: 'Выберите таблицу клиента для обработки'
+        required: true
+        type: choice
+        options:
+          - 'TWLA Starter - 1Tf-ZPUxUcbbmQDlX7bKz-2TrIdR9v-92GdBaWi_tZMU'
+          - 'Client B - 1KtARPEmsYS4dmrkKuqLmiRKLv1TW4Pt5v4yGNirNT6I'
+          - 'Client C - 1HoCxBdDkd4tUTCgP5mxPDz3oCoIfEQHJ46qd4NOTG7k'
+          - 'Client D - 1j5P_-AMu1eWbpQkQND6Sk6kqlCRn-NKWQETZxsiFhqM'
 
 jobs:
   check-updates:
@@ -20,9 +30,22 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Extract Spreadsheet ID
+        id: extract
+        run: |
+          # Извлекаем ID таблицы из выбранного значения (формат: "Name - ID")
+          FULL_VALUE="${{ github.event.inputs.spreadsheet }}"
+          SPREADSHEET_ID=$(echo "$FULL_VALUE" | sed 's/.*- //')
+          SPREADSHEET_NAME=$(echo "$FULL_VALUE" | sed 's/ - .*//')
+          echo "spreadsheet_id=$SPREADSHEET_ID" >> $GITHUB_OUTPUT
+          echo "spreadsheet_name=$SPREADSHEET_NAME" >> $GITHUB_OUTPUT
+          echo "📊 Выбрана таблица: $SPREADSHEET_NAME"
+          echo "📋 ID: $SPREADSHEET_ID"
+
       - name: Check plugin updates
         run: npm start
         env:
-          WP_SITES: ${{ secrets.WP_SITES }}
+          SPREADSHEET_ID: ${{ steps.extract.outputs.spreadsheet_id }}
           GOOGLE_SERVICE_ACCOUNT_KEY: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY }}
-          SPREADSHEET_ID: ${{ secrets.SPREADSHEET_ID }}
+          WP_CREDENTIALS: ${{ secrets.WP_CREDENTIALS }}
+          WP_DEFAULT_USERNAME: ${{ secrets.WP_DEFAULT_USERNAME }}

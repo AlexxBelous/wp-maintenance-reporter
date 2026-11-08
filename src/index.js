@@ -5,44 +5,73 @@ const GoogleSheets = require( './services/google-sheets' );
 const API_ENDPOINT = '/wp-json/wp-maintenance-reporter/v1/updates';
 const TIMEOUT = 30000;
 
-function getSites() {
-	const sitesJson = process.env.WP_SITES;
+/**
+ * Получает credentials для сайтов из переменных окружения
+ * Формат WP_CREDENTIALS: JSON объект { "url": { "username": "...", "app_password": "..." }, ... }
+ * или { "url": "app_password", ... } если username общий (WP_DEFAULT_USERNAME)
+ */
+function getCredentials() {
+	const credentialsJson = process.env.WP_CREDENTIALS;
+	const defaultUsername = process.env.WP_DEFAULT_USERNAME;
 
-	if ( !sitesJson ) {
-		throw new Error( 'WP_SITES environment variable is missing.' );
+	if ( !credentialsJson ) {
+		throw new Error( 'WP_CREDENTIALS environment variable is missing.' );
 	}
 
-	let sites;
+	let credentials;
 
 	try {
-		sites = JSON.parse( sitesJson );
+		credentials = JSON.parse( credentialsJson );
 	} catch ( error ) {
-		throw new Error( 'WP_SITES contains invalid JSON: ' + error.message );
+		throw new Error( 'WP_CREDENTIALS contains invalid JSON: ' + error.message );
 	}
 
-	if ( !Array.isArray( sites ) || sites.length === 0 ) {
-		throw new Error( 'WP_SITES must contain a non-empty array.' );
+	if ( !credentials || typeof credentials !== 'object' ) {
+		throw new Error( 'WP_CREDENTIALS must be a valid JSON object.' );
 	}
 
-	sites.forEach( ( site, index ) => {
-		const requiredFields = [ 'url', 'username', 'app_password' ];
+	return { credentials, defaultUsername };
+}
 
-		if (
-			!site ||
-			typeof site !== 'object' ||
-			requiredFields.some(
-				( field ) =>
-					typeof site[ field ] !== 'string' ||
-					!site[ field ].trim()
-			)
-		) {
-			throw new Error(
-				`Site configuration at index ${index} is invalid. Required fields: ${requiredFields.join(', ')}`
-			);
+/**
+ * Находит credentials для конкретного сайта по URL
+ */
+function findCredentialsForSite( url, credentials, defaultUsername ) {
+	// Нормализуем URL для поиска (убираем протокол и trailing slash)
+	const normalizeUrl = ( u ) => u
+		.toLowerCase()
+		.replace( /^https?:\/\//, '' )
+		.replace( /\/$/, '' )
+		.trim();
+
+	const normalizedSearchUrl = normalizeUrl( url );
+
+	// Ищем по всем ключам в credentials
+	for ( const [ credUrl, credValue ] of Object.entries( credentials ) ) {
+		if ( normalizeUrl( credUrl ) === normalizedSearchUrl ) {
+			// Если значение - строка, это app_password (username берём из defaultUsername)
+			if ( typeof credValue === 'string' ) {
+				if ( !defaultUsername ) {
+					throw new Error(
+						`Found app_password for ${url}, but WP_DEFAULT_USERNAME is not set.`
+					);
+				}
+				return {
+					username: defaultUsername,
+					app_password: credValue
+				};
+			}
+			// Если значение - объект, берём username и app_password из него
+			if ( typeof credValue === 'object' && credValue.app_password ) {
+				return {
+					username: credValue.username || defaultUsername,
+					app_password: credValue.app_password
+				};
+			}
 		}
-	} );
+	}
 
-	return sites;
+	return null; // Credentials не найдены
 }
 
 async function checkSite( site ) {
@@ -105,108 +134,143 @@ async function checkSite( site ) {
 }
 
 async function main() {
-	let sites;
+	const spreadsheetId = process.env.SPREADSHEET_ID;
+	const serviceAccountKey = process.env.GOOGLE_SERVICE_ACCOUNT_KEY;
 
-	try {
-		sites = getSites();
-	} catch ( error ) {
-		console.error( `Configuration error: ${error.message}` );
+	// Проверяем обязательные переменные
+	if ( !spreadsheetId ) {
+		console.error( '❌ SPREADSHEET_ID не указан. Выберите таблицу при запуске workflow.' );
 		process.exitCode = 1;
 		return;
 	}
 
-	// Проверяем наличие требуемых переменных для Google Sheets
-	if ( !process.env.GOOGLE_SERVICE_ACCOUNT_KEY || !process.env.SPREADSHEET_ID ) {
-		console.warn( '⚠️ Переменные Google Sheets не установлены. Будут проверены только обновления, но они не будут записаны в таблицу.' );
+	if ( !serviceAccountKey ) {
+		console.error( '❌ GOOGLE_SERVICE_ACCOUNT_KEY не указан.' );
+		process.exitCode = 1;
+		return;
 	}
+
+	// Получаем credentials
+	let credentials, defaultUsername;
+	try {
+		( { credentials, defaultUsername } = getCredentials() );
+	} catch ( error ) {
+		console.error( `❌ Ошибка конфигурации: ${error.message}` );
+		process.exitCode = 1;
+		return;
+	}
+
+	console.log( '\n' + '='.repeat( 60 ) );
+	console.log( '🚀 WP MAINTENANCE REPORTER' );
+	console.log( '='.repeat( 60 ) );
+	console.log( `📊 Таблица: ${spreadsheetId}` );
+
+	// Аутентификация в Google Sheets
+	try {
+		await GoogleSheets.authenticate( serviceAccountKey );
+	} catch ( error ) {
+		console.error( `❌ Ошибка аутентификации Google Sheets: ${error.message}` );
+		process.exitCode = 1;
+		return;
+	}
+
+	// Получаем список сайтов из таблицы
+	let sites;
+	try {
+		sites = await GoogleSheets.getSitesFromSheet( spreadsheetId );
+	} catch ( error ) {
+		console.error( `❌ Ошибка чтения сайтов из таблицы: ${error.message}` );
+		process.exitCode = 1;
+		return;
+	}
+
+	console.log( '\n' + '='.repeat( 60 ) );
+	console.log( `📋 Найдено ${sites.length} сайтов для проверки` );
+	console.log( '='.repeat( 60 ) );
 
 	let failedSites = 0;
 	let successfulSites = 0;
-
-	console.log( `\nChecking ${sites.length} WordPress site(s)...\n` );
-	console.log( '='.repeat( 50 ) );
-
-	// Аутентификация в Google Sheets (если переменные установлены)
-	if ( process.env.GOOGLE_SERVICE_ACCOUNT_KEY && process.env.SPREADSHEET_ID ) {
-		try {
-			await GoogleSheets.authenticate( process.env.GOOGLE_SERVICE_ACCOUNT_KEY );
-		} catch ( error ) {
-			console.error( `Configuration error: ${error.message}` );
-			process.exitCode = 1;
-			return;
-		}
-	}
+	let skippedSites = 0;
 
 	for ( const site of sites ) {
+		console.log( `\n${'─'.repeat( 60 )}` );
+		console.log( `🌐 ${site.url} (колонка ${site.columnLetter})` );
+		console.log( '─'.repeat( 60 ) );
+
+		// Ищем credentials для этого сайта
+		const siteCreds = findCredentialsForSite( site.url, credentials, defaultUsername );
+
+		if ( !siteCreds ) {
+			console.warn( `⚠️ Credentials не найдены для ${site.url} — пропускаю` );
+			skippedSites++;
+
+			// Записываем в таблицу что credentials не найдены
+			try {
+				await GoogleSheets.clearColumn( spreadsheetId, site.columnNumber );
+				await GoogleSheets.writeErrorMessage(
+					spreadsheetId,
+					site.columnNumber,
+					'Credentials не найдены в WP_CREDENTIALS'
+				);
+			} catch ( sheetsError ) {
+				// Игнорируем ошибки записи
+			}
+			continue;
+		}
+
 		try {
-			const updates = await checkSite( site );
+			const updates = await checkSite( {
+				url: site.url,
+				username: siteCreds.username,
+				app_password: siteCreds.app_password
+			} );
+
 			successfulSites++;
 
-			// Записываем результаты в Google Sheets если переменные установлены
-			if ( process.env.GOOGLE_SERVICE_ACCOUNT_KEY && process.env.SPREADSHEET_ID ) {
-				try {
-					const column = await GoogleSheets.findColumnByUrl(
-						process.env.SPREADSHEET_ID,
-						site.url
-					);
+			// Очищаем и записываем результаты
+			try {
+				await GoogleSheets.clearColumn( spreadsheetId, site.columnNumber );
 
-					await GoogleSheets.clearColumn(
-						process.env.SPREADSHEET_ID,
-						column
+				if ( updates && updates.length > 0 ) {
+					await GoogleSheets.writeResults(
+						spreadsheetId,
+						site.columnNumber,
+						updates
 					);
-
-					if ( updates && updates.length > 0 ) {
-						await GoogleSheets.writeResults(
-							process.env.SPREADSHEET_ID,
-							column,
-							updates
-						);
-					} else {
-						await GoogleSheets.writeResults(
-							process.env.SPREADSHEET_ID,
-							column,
-							[]
-						);
-						console.log( `ℹ️ В таблице отмечено, что обновлений нет` );
-					}
-				} catch ( sheetsError ) {
-					console.error( `⚠️ Ошибка записи в Google Sheets: ${sheetsError.message}` );
+				} else {
+					console.log( `✅ Обновлений нет — колонка очищена` );
 				}
+			} catch ( sheetsError ) {
+				console.error( `⚠️ Ошибка записи в Google Sheets: ${sheetsError.message}` );
 			}
 		} catch ( error ) {
 			failedSites++;
+			console.error( `❌ Ошибка: ${error.message}` );
 
-			console.error( `\n${site.url}` );
-			console.error( '─'.repeat( 50 ) );
-			console.error( `Error: ${error.message}` );
-
-			// Пытаемся записать ошибку в Google Sheets
-			if ( process.env.GOOGLE_SERVICE_ACCOUNT_KEY && process.env.SPREADSHEET_ID ) {
-				try {
-					const column = await GoogleSheets.findColumnByUrl(
-						process.env.SPREADSHEET_ID,
-						site.url
-					);
-					await GoogleSheets.writeErrorMessage(
-						process.env.SPREADSHEET_ID,
-						column,
-						error.message
-					);
-				} catch ( sheetsError ) {
-					// Молча игнорируем ошибки записи ошибок
-				}
+			// Записываем ошибку в таблицу
+			try {
+				await GoogleSheets.clearColumn( spreadsheetId, site.columnNumber );
+				await GoogleSheets.writeErrorMessage(
+					spreadsheetId,
+					site.columnNumber,
+					error.message
+				);
+			} catch ( sheetsError ) {
+				// Игнорируем ошибки записи
 			}
 		}
 	}
 
-	console.log( '\n' + '='.repeat( 50 ) );
-	console.log( 'CHECK SUMMARY' );
-	console.log( '='.repeat( 50 ) );
-	console.log( `Total sites: ${sites.length}` );
-	console.log( `Successful: ${successfulSites}` );
-	console.log( `Failed: ${failedSites}` );
+	console.log( '\n' + '='.repeat( 60 ) );
+	console.log( '📊 ИТОГИ ПРОВЕРКИ' );
+	console.log( '='.repeat( 60 ) );
+	console.log( `   Всего сайтов:     ${sites.length}` );
+	console.log( `   ✅ Успешно:        ${successfulSites}` );
+	console.log( `   ❌ С ошибками:     ${failedSites}` );
+	console.log( `   ⚠️  Пропущено:      ${skippedSites}` );
+	console.log( '='.repeat( 60 ) );
 
-	if ( failedSites > 0 ) {
+	if ( failedSites > 0 || skippedSites > 0 ) {
 		process.exitCode = 1;
 	}
 }

@@ -1,91 +1,75 @@
 # WP Maintenance Reporter
 
-WP Maintenance Reporter - это инструмент для мониторинга и получения информации о доступных обновлениях плагинов WordPress.
+Инструмент для автоматического сбора информации об обновлениях плагинов WordPress и записи в Google Sheets.
 
-## Структура проекта
+## Как это работает
 
-/home/alex/Desktop/wp-maintenance-reporter:
-├── package-lock.json
-├── package.json
-└── src
-    └── index.js
-└── wordpress-plugin
-    └── wp-maintenance-reporter
-        └── wp-maintenance-reporter.php
+1. **Выбираете таблицу** клиента в GitHub Actions (dropdown меню)
+2. **Приложение читает URL сайтов** из строки 3 выбранной таблицы
+3. **Опрашивает каждый сайт** через WordPress REST API
+4. **Записывает результаты** обратно в таблицу (строки 5-31)
 
-## Функционал
+## Быстрый старт
 
-### Основной функционал
+### 1. Настройка GitHub Secrets
 
-1. **Взаимодействие с WordPress API**: Получение информации об обновлениях плагинов через WordPress API.
-2. **Использование переменных окружения**: Параметры подключения к WordPress (`WP_URL`, `WP_USERNAME`, `WP_APP_PASSWORD`) задаются через переменные окружения.
-3. **Вывод информации**: Информация об обновлениях плагинов выводится в консоль.
+В репозитории: **Settings → Secrets and variables → Actions**
 
-## Требования
+| Secret | Описание | Пример |
+|--------|----------|--------|
+| `WP_DEFAULT_USERNAME` | Общий username для WordPress | `support@website-ticket.com` |
+| `WP_CREDENTIALS` | JSON с паролями для каждого сайта | `{"https://site1.com":"pass1","https://site2.com":"pass2"}` |
+| `GOOGLE_SERVICE_ACCOUNT_KEY` | JSON-ключ сервисного аккаунта Google | `{"type":"service_account",...}` |
 
-1. Node.js
-2. Установленные зависимости из `package.json`
+### 2. Добавление новой таблицы
 
-## Установка и использование
+Отредактируйте `.github/workflows/check-updates.yml`:
 
-1. Клонируйте репозиторий:
-
-```bash
-git clone https://github.com/user/wp-maintenance-reporter.git
+```yaml
+options:
+  - 'Client Name - SPREADSHEET_ID'
+  - 'New Client - 1xxxxxxxxxxxxxxxxxx'  # ← добавьте сюда
 ```
 
-2. Перейдите в директорию проекта:
+### 3. Запуск
+
+1. Перейдите в **Actions → Check WordPress Plugin Updates**
+2. Нажмите **Run workflow**
+3. Выберите таблицу из списка
+4. Нажмите зелёную кнопку **Run workflow**
+
+## Структура Google Таблицы
+
+| Строка | Содержимое |
+|--------|------------|
+| 1 | Заголовок (опционально) |
+| 2 | Название сайта |
+| 3 | **URL сайта** ← читается приложением |
+| 4 | Чекбокс |
+| 5-31 | Плагины (записываются приложением) |
+
+**Именование листов:** Используется самый свежий лист с датой (например, `Nov 08, 2026`)
+
+## Локальная разработка
 
 ```bash
-cd wp-maintenance-reporter
-```
-
-3. Установите зависимости:
-
-```bash
+# Установка
 npm install
-```
 
-4. Настройте переменные окружения в `.env`:
+# Копируем конфиг
+cp .env.example .env
 
-```env
-WP_URL=your_wordpress_url
-WP_USERNAME=your_wordpress_username
-WP_APP_PASSWORD=your_wordpress_app_password
-```
-
-5. Запустите приложение:
-
-```bash
+# Заполняем .env реальными данными
+# Запуск
 npm start
 ```
+
+## WordPress плагин
+
+Для работы на каждом WordPress сайте должен быть установлен плагин из `wordpress-plugin/wp-maintenance-reporter/`.
+
+API endpoint: `GET /wp-json/wp-maintenance-reporter/v1/updates`
 
 ## Лицензия
 
 ISC
-
-
-
-## Описание
-Плагин предоставляет безопасный API endpoint для получения информации об обновлениях плагинов WordPress.
-
-## Установка
-1. Скопируйте файл плагина в директорию `/wp-content/plugins/` вашего WordPress сайта.
-2. Активируйте плагин через панель администратора WordPress.
-
-## Использование
-После активации плагина, вы можете получить информацию об обновлениях плагинов через REST API endpoint:
-
-```
-GET /wp-json/wp-maintenance-reporter/v1/updates
-```
-
-Доступ к endpoint требует прав администратора или пользователя с правами `update_plugins`.
-
-## Требования к системе
-- PHP версии 7.4 и выше.
-- WordPress версии 5.0 и выше.
-
-## Автор и лицензия
-Автор: WP Maintenance Reporter
-Лицензия: GPLv2 или выше
