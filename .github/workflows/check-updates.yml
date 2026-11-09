@@ -12,6 +12,7 @@ on:
           - "Internet Lava - 1KtARPEmsYS4dmrkKuqLmiRKLv1TW4Pt5v4yGNirNT6I"
           - "HyrWebb AB - 1HoCxBdDkd4tUTCgP5mxPDz3oCoIfEQHJ46qd4NOTG7k"
           - "Okidoki - 1Ij9ltPg8haYE6_ADP2YT9t850sfLccJP_CS-vq7CVU4"
+          - "Arcanum Marketing - 1V_YmjMHoimNlVurrKUsYbJbdQrGBwCw60al8barCfl8"
 
 jobs:
   check-updates:
