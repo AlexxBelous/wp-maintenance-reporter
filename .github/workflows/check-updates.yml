@@ -13,6 +13,7 @@ on:
           - "HyrWebb AB - 1HoCxBdDkd4tUTCgP5mxPDz3oCoIfEQHJ46qd4NOTG7k"
           - "Okidoki - 1Ij9ltPg8haYE6_ADP2YT9t850sfLccJP_CS-vq7CVU4"
           - "Arcanum Marketing - 1V_YmjMHoimNlVurrKUsYbJbdQrGBwCw60al8barCfl8"
+          - "Isubstance - 17F9oHq_Xz-c2CTHcRLW_ZpZJLNWYmzBa4ynOcMEFi7Q"
 
 jobs:
   check-updates:
