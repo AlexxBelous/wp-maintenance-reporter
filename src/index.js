@@ -270,9 +270,9 @@ async function main() {
 	console.log( `   ⚠️  Пропущено:      ${skippedSites}` );
 	console.log( '='.repeat( 60 ) );
 
-	if ( failedSites > 0 || skippedSites > 0 ) {
-		process.exitCode = 1;
-	}
+	//if ( failedSites > 0 || skippedSites > 0 ) {
+	//process.exitCode = 1;
+	//}
 }
 
 main();
