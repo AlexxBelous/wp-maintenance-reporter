@@ -16,6 +16,7 @@ on:
           - "Isubstance - 17F9oHq_Xz-c2CTHcRLW_ZpZJLNWYmzBa4ynOcMEFi7Q"
           - "Glory Days - 1tz9Jcl22-_MsB0QhYzAA1SNdiS0dwwZ7edlrj7OaEbU"
           - "Truelio - 1j5P_-AMu1eWbpQkQND6Sk6kqlCRn-NKWQETZxsiFhqM"
+          - "Strat Labs - 1glsB7GJtmntcYfPFPZ7YIOWb_jjWiU4xUcvN8_EoCH8"
 
 jobs:
   check-updates:
